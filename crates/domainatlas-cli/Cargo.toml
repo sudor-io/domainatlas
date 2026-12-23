@@ -1,0 +1,23 @@
+[package]
+name = "domainatlas-cli"
+description = "Command line for the subdomain discovery tool"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[[bin]]
+name = "domainatlas"
+path = "src/main.rs"
+
+[dependencies]
+domainatlas-discover.workspace = true
+domainatlas-dns.workspace = true
+domainatlas-store.workspace = true
+csv.workspace = true
+tokio.workspace = true
+futures-util.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+clap.workspace = true
+anyhow.workspace = true

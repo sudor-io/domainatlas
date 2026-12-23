@@ -1,0 +1,34 @@
+www mail remote blog webmail server ns1 ns2 smtp secure vpn m shop ftp mail2 test portal ns support dev web mx email cloud
+mx1 mx2 forum owa www2 gw admin store cdn api app apps exchange news vps ns3 ns4 my status docs help beta stage staging
+stg prod uat qa demo sandbox preview preprod internal intranet extranet corp office hr crm erp jira confluence wiki git gitlab
+github bitbucket svn jenkins ci cd build deploy release registry docker k8s kube kubernetes rancher harbor nexus artifactory
+sonar sentry grafana prometheus kibana elastic elasticsearch logstash logs log splunk graylog zabbix nagios monitor monitoring
+metrics stats analytics tracking track events event data db db1 db2 mysql postgres pgsql mongo redis sql mssql oracle warehouse
+bi report reports reporting dashboard panel console control manage manager management cpanel whm webdisk autodiscover autoconfig
+imap pop pop3 smtp1 smtp2 relay mta mailer newsletter lists list marketing campaign promo go link links click t r s
+static assets img img1 img2 images image media video videos files file download downloads upload uploads storage s3 backup
+backups archive archives mirror origin edge cache proxy gateway lb lb1 lb2 router firewall fw vpn1 vpn2 sslvpn citrix rdp
+ssh sftp bastion jump access auth sso login signin signup register account accounts id identity idp oauth openid adfs ldap ad
+dc dc1 dc2 radius mfa secure2 pay payment payments billing invoice checkout cart order orders orders-api shipping partner
+partners supplier suppliers vendor vendors reseller affiliates affiliate client clients customer customers members member
+user users profile community forums chat meet meeting video-conf voip sip pbx phone call contact feedback survey ticket
+tickets helpdesk service services servicedesk kb knowledge learn learning training academy education school university library
+jobs careers career recruit about press investor investors ir legal privacy security trust bugbounty pentest scan
+mobile android ios app1 app2 web1 web2 web3 www1 www3 server1 server2 host host1 node node1 vm vm1 mail1 mail3 ns5 dns dns1
+dns2 dns3 ntp time whois rdap search maps map geo location weather booking book reservations travel tickets2 calendar
+drive share sharepoint teams office365 o365 outlook lync lyncdiscover skype zoom webex slack mattermost
+api1 api2 api-dev api-test api-staging api-stg api-prod api-gateway apigw graphql rest rpc grpc ws websocket socket push notify
+notifications webhook webhooks callback hooks integration integrations int connect connector sync feed feeds rss
+dev1 dev2 dev-api devops developer developers test1 test2 test3 testing tst qa1 qa2 uat1 uat2 stage1 stage2 staging2 live
+old new legacy v1 v2 v3 alpha gamma canary next lab labs research poc temp tmp local localhost
+eu us uk de fr es it nl in jp cn au ca br ru asia emea apac na sg hk
+en global world east west north south region us-east us-west eu-west
+core platform engine worker workers queue mq rabbitmq kafka zookeeper consul vault etcd nomad airflow spark hadoop hive
+jupyter notebook ml ai model models vision data-api datalake etl snowflake tableau looker superset metabase
+cms wordpress wp drupal joomla magento shopify content editor press2 publish site sites landing pages page home
+iot device devices sensor gateway1 mqtt telemetry fleet car charge energy power solar
+finance accounting tax payroll procurement sap netsuite workday okta duo cas saml token keys key certs pki ca ocsp crl
+crowd fisheye bamboo teamcity drone argo argocd spinnaker terraform ansible puppet chef salt
+swagger openapi schema docs-api apidocs reference sdk npm pypi maven repo repos packages pkg yum apt
+game games play music tv live2 stream streaming radio podcast photo photos gallery
+health healthcheck ping uptime statuspage incident ops noc soc siem alert alerts pager oncall trace tracing jaeger apm

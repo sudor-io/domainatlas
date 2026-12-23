@@ -1,0 +1,16 @@
+[package]
+name = "domainatlas-dns"
+description = "DNS engine: bulk resolving, trusted confirmation and wildcard detection"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+hickory-proto.workspace = true
+critical-section.workspace = true
+tokio.workspace = true
+futures-util.workspace = true
+rand.workspace = true
+serde.workspace = true
+thiserror.workspace = true

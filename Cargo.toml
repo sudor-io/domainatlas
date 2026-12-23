@@ -1,0 +1,43 @@
+[workspace]
+resolver = "2"
+members = ["crates/domainatlas-dns", "crates/domainatlas-discover", "crates/domainatlas-store", "crates/domainatlas-cli"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+rust-version = "1.88"
+
+[workspace.dependencies]
+domainatlas-dns = { path = "crates/domainatlas-dns" }
+domainatlas-store = { path = "crates/domainatlas-store" }
+domainatlas-discover = { path = "crates/domainatlas-discover" }
+hickory-proto = "0.26.4"
+# hickory-proto needs a critical-section implementation at link time.
+critical-section = { version = "1", features = ["std"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "time", "sync", "io-util"] }
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
+rand = "0.10"
+reqwest = { version = "0.13", default-features = false, features = ["rustls", "gzip", "http2"] }
+csv = "1"
+rusqlite = { version = "0.37", features = ["bundled"] }
+rustls = { version = "0.23", default-features = false, features = ["std", "tls12", "aws_lc_rs"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["tls12", "aws_lc_rs"] }
+x509-parser = "0.18"
+rcgen = "0.14"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+clap = { version = "4", features = ["derive"] }
+anyhow = "1"
+thiserror = "2"
+
+# Full debug info makes the build folder very large.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+
+[profile.release]
+lto = "thin"
+strip = true
