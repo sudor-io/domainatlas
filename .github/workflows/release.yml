@@ -1,0 +1,52 @@
+name: Release
+
+# Builds the Linux archive for a version tag and attaches it to a draft
+# release, which a maintainer reviews and publishes.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: x86_64-unknown-linux-gnu
+    # An older system, so that the program also runs on older distributions.
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+    permissions:
+      contents: write
+    env:
+      NAME: domainatlas-${{ github.ref_name }}-x86_64-unknown-linux-gnu
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Check that the tag matches the version
+        run: grep -qx "version = \"${GITHUB_REF_NAME#v}\"" Cargo.toml
+
+      - name: Run tests
+        run: cargo test --locked --workspace
+
+      - name: Build
+        run: cargo build --locked --release --bin domainatlas
+
+      - name: Pack
+        run: |
+          mkdir -p "dist/$NAME"
+          cp target/release/domainatlas README.md CHANGELOG.md LICENSE THIRD_PARTY_NOTICES.md "dist/$NAME/"
+          cp -r docs "dist/$NAME/"
+          python3 scripts/licenses.py > "dist/$NAME/THIRD_PARTY_LICENSES.txt"
+          cd dist
+          tar czf "$NAME.tar.gz" "$NAME"
+          sha256sum "$NAME.tar.gz" > SHA256SUMS
+
+      - name: Create the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" "dist/$NAME.tar.gz" dist/SHA256SUMS \
+            --draft --prerelease --title "DomainAtlas $GITHUB_REF_NAME" --notes "See CHANGELOG.md."

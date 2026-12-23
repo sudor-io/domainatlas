@@ -10,6 +10,8 @@ public domain. `Cargo.lock` lists the exact versions. To see each licence:
 cargo install cargo-license && cargo license
 ```
 
+Release downloads contain the full licence texts in `THIRD_PARTY_LICENSES.txt`.
+
 ## Data
 
 DomainAtlas ships no data from the services it asks. It contacts them while it runs, each under its

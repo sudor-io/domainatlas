@@ -6,6 +6,8 @@ All notable changes to DomainAtlas are documented in this file. The format follo
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-23
+
 First public version.
 
 ### Added
@@ -17,3 +19,6 @@ First public version.
 - Saved history with new, gone, returned and moved hosts.
 - Comparison with a CSV list of approved assets.
 - Text, JSON, CSV and HTML reports.
+
+[Unreleased]: https://github.com/sudor-io/domainatlas/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/sudor-io/domainatlas/releases/tag/v0.1.0

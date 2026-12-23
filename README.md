@@ -26,7 +26,22 @@ It does not scan ports or look for vulnerabilities. Use
 
 ## Install
 
-You need Rust 1.88 or newer, a C compiler, and Linux.
+**Ready-made program**, for 64-bit Linux (x86_64) with glibc 2.35 or newer, such as Ubuntu 22.04 or
+Debian 12:
+
+```bash
+curl -LO https://github.com/sudor-io/domainatlas/releases/download/v0.1.0/domainatlas-v0.1.0-x86_64-unknown-linux-gnu.tar.gz
+```
+
+```bash
+curl -LO https://github.com/sudor-io/domainatlas/releases/download/v0.1.0/SHA256SUMS && sha256sum -c SHA256SUMS
+```
+
+```bash
+tar xzf domainatlas-v0.1.0-x86_64-unknown-linux-gnu.tar.gz && sudo install domainatlas-v0.1.0-x86_64-unknown-linux-gnu/domainatlas /usr/local/bin/
+```
+
+**From source.** You need Rust 1.88 or newer and a C compiler:
 
 ```bash
 git clone https://github.com/sudor-io/domainatlas.git && cd domainatlas && cargo install --path crates/domainatlas-cli --locked
