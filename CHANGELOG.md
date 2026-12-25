@@ -6,6 +6,10 @@ All notable changes to DomainAtlas are documented in this file. The format follo
 
 ## [Unreleased]
 
+### Added
+
+- Two more public sources without API keys: `crtname` and `scanmalware`.
+
 ## [0.1.0] - 2026-12-23
 
 First public version.
