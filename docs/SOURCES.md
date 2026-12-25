@@ -11,6 +11,8 @@ some out with `--skip`, or all of them with `--self-only`.
 |---|---|---|
 | `crtsh` | crt.sh | Certificate logs |
 | `certspotter` | api.certspotter.com | Certificate logs |
+| `crtname` | crt.name | Certificate logs and collected names |
+| `scanmalware` | scanmalware.com | Certificate logs |
 | `myssl` | myssl.com | Certificates |
 | `rapiddns` | rapiddns.io | DNS data |
 | `hackertarget` | api.hackertarget.com | DNS data |
@@ -25,8 +27,8 @@ some out with `--skip`, or all of them with `--self-only`.
 
 These services are run by others, have limits, and can change or stop at any time. crt.sh, the
 Wayback Machine and Common Crawl are often busy. Cert Spotter and HackerTarget allow only a few
-searches without an account. DomainAtlas shows `ok`, `partial` or `FAILED` for each source, and never
-shows a failed source as "nothing found".
+searches without an account, and crt.name allows 100 a day from one address. DomainAtlas shows `ok`,
+`partial` or `FAILED` for each source, and never shows a failed source as "nothing found".
 
 Each service has its own terms. Check them before you use the results commercially.
 

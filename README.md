@@ -83,7 +83,7 @@ and names from earlier scans improve the guesses.
 
 | Area | Details |
 |---|---|
-| Finding names | 13 public sources, DNS records, a word list, and guesses learned from the target's own naming |
+| Finding names | 15 public sources, DNS records, a word list, and guesses learned from the target's own naming |
 | Checking names | Every name is checked in DNS, with wildcard detection |
 | Hosting | Network, provider, country, and whether it is a CDN |
 | Registration | Registrar, and registration and expiry dates |

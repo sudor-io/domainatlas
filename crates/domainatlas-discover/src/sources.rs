@@ -77,6 +77,37 @@ pub static SOURCES: &[Source] = &[
         samples: 1,
         check: json,
     },
+    // Certificate logs plus other collected names. Without a key it allows 100
+    // searches a day from one address.
+    Source {
+        name: "crtname",
+        urls: |d| vec![format!("https://crt.name/v1/search?apex={d}&format=json")],
+        next: None,
+        samples: 1,
+        check: json,
+    },
+    // Names from certificate logs. 5000 is the most it sends.
+    Source {
+        name: "scanmalware",
+        urls: |d| {
+            vec![format!(
+                "https://scanmalware.com/api/v1/ct/dns/{d}?subdomain_limit=5000"
+            )]
+        },
+        next: None,
+        samples: 1,
+        check: |body| {
+            json(body)?;
+            let reply: Value = serde_json::from_str(body).unwrap_or_default();
+            let empty = reply["subdomains"].as_array().is_some_and(Vec::is_empty);
+            // When overloaded it sends an empty list with a success code.
+            if empty && reply["degraded"] == true {
+                Err("the service is overloaded".into())
+            } else {
+                Ok(())
+            }
+        },
+    },
     Source {
         name: "thc",
         urls: |d| {
@@ -588,6 +619,34 @@ mod tests {
         assert!(next(body, "example.com")
             .unwrap()
             .ends_with("/example.com/101"));
+    }
+
+    #[test]
+    fn reads_the_replies_of_the_newer_sources() {
+        let reply = |name: &str, body: &str| {
+            assert!((source(name).check)(body).is_ok(), "{name}");
+            Vec::from_iter(extract(body, "example.com").names)
+        };
+        assert_eq!(
+            reply(
+                "crtname",
+                r#"[{"sub":"example.com"},{"sub":"a.example.com"}]"#
+            ),
+            ["a.example.com", "example.com"]
+        );
+        assert_eq!(
+            reply(
+                "scanmalware",
+                r#"{"domain":"example.com","subdomains":["b.example.com"]}"#
+            ),
+            ["b.example.com", "example.com"]
+        );
+        for name in ["crtname", "scanmalware"] {
+            assert!((source(name).check)("rate limit exceeded").is_err());
+        }
+        let check = source("scanmalware").check;
+        assert!(check(r#"{"subdomains":[],"degraded":true}"#).is_err());
+        assert!(check(r#"{"subdomains":[],"degraded":false}"#).is_ok());
     }
 
     #[test]
