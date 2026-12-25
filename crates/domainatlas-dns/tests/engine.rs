@@ -266,6 +266,29 @@ async fn recognises_alias_wildcards_that_copy_the_label() {
 }
 
 #[tokio::test]
+async fn finds_a_wildcard_that_only_one_resolver_shows() {
+    // Seen in the wild: one resolver answers every name in a zone, and another
+    // says that none exist.
+    let hides = serve(|_, _| Act::Nx).await;
+    let shows = serve(|name, _| match name {
+        "real.example.com" => Act::Ip("198.51.100.7"),
+        _ => Act::Ip("192.0.2.1"),
+    })
+    .await;
+    let pool = pool(&[hides, shows]);
+    // The wildcard test picks resolvers at random, so repeat with new engines.
+    for i in 0..40 {
+        let engine = Engine::new("example.com".into(), pool.clone(), pool.clone());
+        for name in ["one", "two", "three", "four"] {
+            let finding = engine.check(format!("{name}{i}.example.com")).await;
+            assert_ne!(finding.verdict, Verdict::Confirmed, "{finding:?}");
+        }
+        let real = engine.check("real.example.com".into()).await.verdict;
+        assert!(matches!(real, Verdict::Confirmed | Verdict::NotFound));
+    }
+}
+
+#[tokio::test]
 async fn rotating_wildcard_does_not_leak_names() {
     const IPS: [&str; 6] = [
         "192.0.2.1",

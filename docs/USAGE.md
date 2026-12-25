@@ -32,11 +32,11 @@ for example when it only has names below it.
 | `--skip NAMES` | Sources to leave out, separated by commas |
 | `--source-timeout N` | Longest time for each source, in seconds (default 90) |
 | `--words FILE` | Word list to use instead of the built-in one |
-| `--rounds N`, `--guesses N` | Rounds of guessing (default 3), and most guesses in total (default 150,000) |
+| `--rounds N`, `--guesses N` | Rounds of guessing (default 3), and most guesses in total (default 300,000) |
 | `--certificates` | Read TLS certificates. This connects to port 443 of the hosts found |
 | `--resolvers FILE` | Extra DNS resolvers for the first pass. Trusted resolvers confirm the results |
 | `--trusted FILE` | Your own trusted resolvers, one IP or IP:port per line |
-| `--rate N` | DNS questions per second (default 1500). It slows down by itself when replies go missing |
+| `--rate N` | DNS questions per second (default 2000). It slows down by itself when replies go missing |
 | `--concurrency N`, `--timeout N` | Names checked at once (default 1000), and seconds to wait for a reply (default 2) |
 | `--no-save` | Do not save the results, and ignore earlier scans |
 | `--db FILE` | Another database file |

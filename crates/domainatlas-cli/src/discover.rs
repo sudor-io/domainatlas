@@ -7,8 +7,8 @@ use std::time::{Duration, Instant};
 use anyhow::{bail, Context, Result};
 use clap::Args;
 use domainatlas_discover::{
-    default_words, discover, networks, registration, Client, Event, Host, Network, Options,
-    Outcome, Reader, Report, Role, Source, Status, SOURCES,
+    default_words, discover, more_words, networks, registration, Client, Event, Host, Network,
+    Options, Outcome, Reader, Report, Role, Source, Status, PATIENCE, SOURCES,
 };
 use domainatlas_dns::{normalize, Engine};
 use domainatlas_store::{time, Scan};
@@ -36,14 +36,20 @@ pub struct DiscoverArgs {
     #[arg(long, default_value_t = 3)]
     rounds: usize,
     /// Most guesses in total
-    #[arg(long, default_value_t = 150_000)]
+    #[arg(long, default_value_t = 300_000)]
     guesses: usize,
+    /// Finish sooner, often in about a minute. Guesses less and does not wait for slow sources
+    #[arg(long, conflicts_with_all = ["rounds", "source_timeout"])]
+    quick: bool,
     /// File of extra resolvers for the first pass. Trusted resolvers confirm the results
     #[arg(short, long, value_name = "FILE")]
     resolvers: Option<PathBuf>,
     /// Names checked at the same time
     #[arg(long, default_value_t = 1000, value_parser = clap::value_parser!(u32).range(1..=10_000))]
     concurrency: u32,
+    /// Show how long each step took and how the resolvers did
+    #[arg(long)]
+    timing: bool,
     /// Read TLS certificates. This connects to the target's own servers
     #[arg(long)]
     certificates: bool,
@@ -128,14 +134,20 @@ pub async fn run(args: DiscoverArgs) -> Result<ExitCode> {
     };
     let options = Options {
         words: read_words(&args)?,
+        more_words: match args.words {
+            Some(_) => Vec::new(),
+            None => more_words().map(str::to_string).collect(),
+        },
         sources: pick_sources(&args)?,
         history,
-        rounds: args.rounds,
+        rounds: if args.quick { 1 } else { args.rounds },
         guesses: args.guesses,
+        patience: if args.quick { 2_500 } else { PATIENCE },
         concurrency: args.concurrency as usize,
         certificates,
     };
-    let client = Client::new(Duration::from_secs(args.source_timeout))
+    let source_timeout = if args.quick { 25 } else { args.source_timeout };
+    let client = Client::new(Duration::from_secs(source_timeout))
         .context("cannot set up the HTTPS client")?;
     let trusted = trusted_pool(&args.dns).await?;
     let fast = match &args.resolvers {
@@ -148,9 +160,19 @@ pub async fn run(args: DiscoverArgs) -> Result<ExitCode> {
     let live_line = io::stderr().is_terminal();
     let mut drawn = Instant::now();
     let mut on_event = |event: Event<'_>| match event {
-        Event::Source(report) => show_source(report),
+        Event::Source(report) => {
+            if args.timing {
+                eprint!("[{:.1}s]", started.elapsed().as_secs_f32());
+            }
+            show_source(report)
+        }
         Event::Checking { stage, names } => {
-            if stage != "guesses" {
+            if args.timing {
+                eprintln!(
+                    "[{:.1}s] {stage}: {names} names",
+                    started.elapsed().as_secs_f32()
+                );
+            } else if stage != "guesses" {
                 eprintln!("checking {names} names ({stage})");
             }
         }
@@ -161,7 +183,19 @@ pub async fn run(args: DiscoverArgs) -> Result<ExitCode> {
                 drawn = Instant::now();
             }
         }
+        Event::Guessed { rule, names, found } => {
+            if args.timing {
+                eprintln!("  rule {rule}: {names} names, {found} found");
+            }
+        }
         Event::Checked { stage, new, live } => {
+            if args.timing {
+                eprintln!(
+                    "[{:.1}s] {stage}: done, {new} new, {live} live",
+                    started.elapsed().as_secs_f32()
+                );
+                return;
+            }
             // Guessing has many small steps, so only the useful ones are shown.
             if new > 0 || matches!(stage, "wordlist" | "sources" | "certificates") {
                 eprintln!("  {stage}: {new} new, {live} live so far");
@@ -170,6 +204,20 @@ pub async fn run(args: DiscoverArgs) -> Result<ExitCode> {
     };
     let (hosts, reports) =
         discover(&domain, &engine, &trusted, &client, &options, &mut on_event).await;
+
+    if args.timing {
+        let (resolvers, slowdown) = trusted.usage().await;
+        eprintln!(
+            "[{:.1}s] checks finished, sending {slowdown:.1} times slower than the set rate",
+            started.elapsed().as_secs_f32()
+        );
+        for r in resolvers {
+            eprintln!(
+                "  {}: {} asked, {} lost, {} ms per reply",
+                r.address, r.asked, r.lost, r.reply_ms
+            );
+        }
+    }
 
     let found_at = time::now();
     let live: Vec<_> = hosts

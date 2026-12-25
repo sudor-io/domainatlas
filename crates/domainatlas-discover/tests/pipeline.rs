@@ -71,10 +71,12 @@ async fn run(zone: Zone, words: &[&str]) -> (Vec<Host>, Vec<Report>) {
     let engine = Engine::new("example.com".into(), pool.clone(), pool.clone());
     let options = Options {
         words: words.iter().map(|w| w.to_string()).collect(),
+        more_words: vec!["rare".into()],
         sources: Vec::new(),
         history: Vec::new(),
         rounds: 3,
         guesses: 5_000,
+        patience: 2_500,
         concurrency: 50,
         certificates: None,
     };
@@ -166,4 +168,59 @@ async fn broken_dns_is_reported() {
         reports.last().unwrap().outcome,
         Outcome::Failed(_)
     ));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn guessing_goes_on_while_it_pays() {
+    let (hosts, _) = run(
+        |host, _| {
+            let number = host
+                .strip_prefix("gw")
+                .and_then(|rest| rest.strip_suffix(".example.com"));
+            match number {
+                Some(n) if n.len() == 3 && n.parse::<u32>().is_ok_and(|n| n < 60) => {
+                    Ok(vec![ip(1)])
+                }
+                _ => Err(ResponseCode::NXDomain),
+            }
+        },
+        &["gw000"],
+    )
+    .await;
+    // Three rounds alone would only reach gw009.
+    assert_eq!(status(&hosts, "gw059"), Some(Status::Confirmed));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn does_not_guess_inside_a_wildcard_zone() {
+    let (hosts, _) = run(
+        |host, kind| match (host, kind) {
+            ("example.com", RecordType::MX) => {
+                Ok(vec![RData::MX(MX::new(10, name("db1.any.example.com")))])
+            }
+            ("example.com", _) => Ok(vec![ip(1)]),
+            (host, _) if host.ends_with(".any.example.com") => Ok(vec![ip(9)]),
+            _ => Err(ResponseCode::NXDomain),
+        },
+        &["www"],
+    )
+    .await;
+    assert_eq!(status(&hosts, "db1.any"), Some(Status::Likely));
+    let inside = hosts
+        .iter()
+        .filter(|h| h.hostname.ends_with(".any.example.com"));
+    assert_eq!(inside.count(), 1);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn tries_the_less_likely_words_too() {
+    let (hosts, _) = run(
+        |host, _| match host {
+            "rare.example.com" => Ok(vec![ip(1)]),
+            _ => Err(ResponseCode::NXDomain),
+        },
+        &["www"],
+    )
+    .await;
+    assert_eq!(status(&hosts, "rare"), Some(Status::Confirmed));
 }

@@ -8,7 +8,7 @@ use serde::Serialize;
 
 use crate::client::{LookupError, RecordType, Reply};
 use crate::pool::Pool;
-use crate::wildcard::{addresses, Answers, Detector, Match};
+use crate::wildcard::{addresses, Answers, Detector, Match, Wildcard};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -80,8 +80,17 @@ impl Engine {
     /// True when random names under `zone` get a real answer. Guessing there
     /// costs many questions and proves little.
     pub async fn has_wildcard(&self, zone: &str) -> Result<bool, LookupError> {
+        if self.detector.seen_answering(zone) {
+            return Ok(true);
+        }
         let found = self.detector.check(zone).await?;
         Ok(found.is_some_and(|wildcard| wildcard.answers()))
+    }
+
+    /// True when an earlier check found that random names under `zone` get a real
+    /// answer. Asks nothing.
+    pub fn seen_wildcard(&self, zone: &str) -> bool {
+        self.detector.seen_answering(zone)
     }
 
     pub async fn check(&self, name: String) -> Finding {
@@ -137,13 +146,26 @@ impl Engine {
         let Some((label, parent)) = name.split_once('.') else {
             return Ok(Verdict::Confirmed);
         };
-        Ok(match self.detector.check(parent).await? {
+        let verdict = |wildcard: Option<Wildcard>| match wildcard {
             None => Verdict::Confirmed,
             Some(wildcard) => match wildcard.compare(label, answers) {
                 Match::Distinct => Verdict::Confirmed,
                 Match::Same => Verdict::Wildcard,
                 Match::Empty => Verdict::NotFound,
             },
-        })
+        };
+        let first = verdict(self.detector.check(parent).await?);
+        if first != Verdict::Confirmed {
+            return Ok(first);
+        }
+        // The test may have reached a resolver that hides the wildcard, so it
+        // is repeated where this answer came from.
+        for &server in &answers.servers {
+            let again = verdict(self.detector.check_at(parent, server).await?);
+            if again != Verdict::Confirmed {
+                return Ok(again);
+            }
+        }
+        Ok(first)
     }
 }

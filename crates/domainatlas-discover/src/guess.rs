@@ -79,6 +79,12 @@ const LEARN_AT: usize = 2;
 const MAX_LEARNED: usize = 60;
 /// Most labels to try in front of every live host.
 const MAX_IN_FRONT: usize = 10;
+/// Numbers are not guessed further in a series with this many live hosts, such as
+/// `gw1`, `gw2` and so on. Some targets have thousands, often names for the same
+/// few servers, and following them all would take most of the time.
+const LONG_SERIES: usize = 500;
+/// Most name comparisons for the grid rule, so that it stays fast.
+const CROSS_WORK: usize = 5_000_000;
 /// Longest list one rule may return.
 const RULE_LIMIT: usize = 250_000;
 
@@ -94,6 +100,8 @@ pub struct Known<'a> {
     pub zones: &'a [String],
     /// Words to try in each zone, best first.
     pub words: &'a [String],
+    /// Less likely words to try directly under the domain, best first.
+    pub more_words: &'a [String],
 }
 
 /// New names from one naming pattern, most promising first.
@@ -147,6 +155,19 @@ fn renumber(prefix: &str, out: &mut Vec<String>) {
             }
         }
     }
+}
+
+/// The name with every number replaced, so members of a series look the same.
+fn series(prefix: &str) -> String {
+    let mut out = String::with_capacity(prefix.len());
+    for c in prefix.chars() {
+        if !c.is_ascii_digit() {
+            out.push(c);
+        } else if !out.ends_with('#') {
+            out.push('#');
+        }
+    }
+    out
 }
 
 fn most_common(counts: HashMap<&str, usize>, at_least: usize, limit: usize) -> Vec<&str> {
@@ -257,6 +278,47 @@ fn recombine(prefixes: &[&str], open: &HashSet<&str>) -> Vec<String> {
     out
 }
 
+/// Fills gaps in a grid of names. When `lon-sw1`, `lon-sw2` and `par-sw1` exist,
+/// `par-sw2` is a good guess. Every known name that supports a guess counts for
+/// it, and the best supported guesses come first.
+fn crossed(prefixes: &[&str]) -> Vec<String> {
+    let mut rows: BTreeMap<(&str, &str), BTreeSet<&str>> = BTreeMap::new();
+    let mut columns: HashMap<(&str, &str), BTreeSet<&str>> = HashMap::new();
+    for prefix in prefixes {
+        let (label, zone) = split(prefix);
+        for (at, _) in label.match_indices('-') {
+            let (left, right) = (&label[..at], &label[at + 1..]);
+            if !left.is_empty() && !right.is_empty() {
+                rows.entry((left, zone)).or_default().insert(right);
+                columns.entry((right, zone)).or_default().insert(left);
+            }
+        }
+    }
+    let mut work = 0;
+    let mut guesses: Vec<(usize, String)> = Vec::new();
+    for ((left, zone), rights) in &rows {
+        let mut support: BTreeMap<&str, usize> = BTreeMap::new();
+        for right in rights {
+            for other in &columns[&(*right, *zone)] {
+                let shared = &rows[&(*other, *zone)];
+                work += shared.len();
+                if other != left && work < CROSS_WORK {
+                    for candidate in shared.difference(rights) {
+                        *support.entry(candidate).or_default() += 1;
+                    }
+                }
+            }
+        }
+        guesses.extend(
+            support
+                .into_iter()
+                .map(|(right, n)| (n, format!("{left}-{right}{zone}"))),
+        );
+    }
+    guesses.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
+    guesses.into_iter().map(|(_, name)| name).collect()
+}
+
 /// Labels that the target puts in front of whole hostnames, as in
 /// `www.shop.example.com` next to `shop.example.com`.
 fn in_front(live: &[&str]) -> Vec<String> {
@@ -303,11 +365,20 @@ pub fn rules(known: &Known<'_>, seen: &HashSet<String>) -> Vec<Rule> {
         .collect();
 
     let (mut swapped, mut numbered, mut trimmed) = (Vec::new(), Vec::new(), Vec::new());
+    let mut lengths: HashMap<String, usize> = HashMap::new();
+    for prefix in &live {
+        *lengths.entry(series(prefix)).or_default() += 1;
+    }
     for prefix in &all {
         for family in FAMILIES {
             swap(prefix, family, &mut swapped);
         }
-        renumber(prefix, &mut numbered);
+        if lengths
+            .get(&series(prefix))
+            .is_none_or(|n| *n < LONG_SERIES)
+        {
+            renumber(prefix, &mut numbered);
+        }
         let (label, zone) = split(prefix);
         for (at, _) in label.match_indices('-') {
             trimmed.push(format!("{}{zone}", &label[..at]));
@@ -322,7 +393,9 @@ pub fn rules(known: &Known<'_>, seen: &HashSet<String>) -> Vec<Rule> {
         ("swap", swapped),
         ("number", numbered),
         ("zone", nested(known, &live)),
+        ("cross", crossed(&all)),
         ("combine", recombine(&all, &open)),
+        ("words", known.more_words.to_vec()),
     ]
     .into_iter()
     .map(|(name, prefixes)| {
@@ -408,6 +481,7 @@ mod tests {
             dead: &dead,
             zones: &zones,
             words: &words,
+            more_words: &[],
         };
         rules(&known, &seen)
             .into_iter()
@@ -441,6 +515,18 @@ mod tests {
     }
 
     #[test]
+    fn stops_counting_in_a_very_long_series() {
+        let long: Vec<String> = (0..LONG_SERIES).map(|n| format!("gw{n}")).collect();
+        let mut live: Vec<&str> = long.iter().map(String::as_str).collect();
+        live.push("db1");
+        let out = run(&live, &[], &[], &[]);
+        assert!(!has(&out, &format!("gw{LONG_SERIES}")));
+        assert!(has(&out, "db2"));
+        live.remove(0);
+        assert!(has(&run(&live, &[], &[], &[]), &format!("gw{LONG_SERIES}")));
+    }
+
+    #[test]
     fn only_swaps_whole_words() {
         assert!(!has(&run(&["device"], &[], &[], &[]), "stgice"));
     }
@@ -459,6 +545,16 @@ mod tests {
     fn combines_a_start_and_an_end() {
         let live = ["zeta-a-stg", "zeta-b-stg", "a-stg", "b-stg", "shop"];
         assert!(has(&run(&live, &[], &[], &[]), "zeta-shop-stg"));
+    }
+
+    #[test]
+    fn fills_gaps_in_a_grid() {
+        let live = [
+            "lon-sw1", "lon-sw2x", "lon-mgmt", "par-sw1", "par-mgmt", "rom-www", "a.b-c",
+        ];
+        let names: Vec<String> = live.iter().map(|s| s.to_string()).collect();
+        let list: Vec<&str> = names.iter().map(String::as_str).collect();
+        assert_eq!(crossed(&list), ["par-sw2x"]);
     }
 
     #[test]

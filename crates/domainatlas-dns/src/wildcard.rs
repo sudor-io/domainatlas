@@ -6,7 +6,7 @@
 //! candidate, it covers its random neighbours too.
 
 use std::collections::{BTreeSet, HashMap};
-use std::net::IpAddr;
+use std::net::{IpAddr, SocketAddr};
 use std::sync::{Arc, Mutex};
 
 use futures_util::future::try_join_all;
@@ -39,6 +39,8 @@ pub(crate) struct Answers {
     pub missing: bool,
     pub cnames: Vec<String>,
     pub addresses: BTreeSet<IpAddr>,
+    /// The resolvers that sent these answers.
+    pub servers: BTreeSet<SocketAddr>,
     /// Set when one of the two lookups failed.
     pub partial: Option<String>,
 }
@@ -65,9 +67,18 @@ impl Answers {
                 .iter()
                 .flat_map(|r| r.addresses.iter().copied())
                 .collect(),
+            servers: replies.iter().map(|r| r.server).collect(),
             partial,
         })
     }
+}
+
+async fn addresses_at(pool: &Pool, server: SocketAddr, name: &str) -> Result<Answers, LookupError> {
+    let (a, aaaa) = tokio::join!(
+        pool.lookup_at(server, name, RecordType::A),
+        pool.lookup_at(server, name, RecordType::AAAA)
+    );
+    Answers::join(a, aaaa)
 }
 
 pub(crate) async fn addresses(pool: &Pool, name: &str) -> Result<Answers, LookupError> {
@@ -162,11 +173,14 @@ impl Wildcard {
     }
 }
 
+/// A zone, and the one resolver it was tested at. No resolver means any.
+type Place = (String, Option<SocketAddr>);
+
 /// Finds wildcards and remembers the result for each parent name.
 #[derive(Debug)]
 pub struct Detector {
     pool: Arc<Pool>,
-    known: Mutex<HashMap<String, Arc<OnceCell<Option<Wildcard>>>>>,
+    known: Mutex<HashMap<Place, Arc<OnceCell<Option<Wildcard>>>>>,
 }
 
 impl Detector {
@@ -179,22 +193,64 @@ impl Detector {
 
     /// Returns `None` when random names under `parent` do not exist.
     pub async fn check(&self, parent: &str) -> Result<Option<Wildcard>, LookupError> {
-        let cell = {
-            let mut known = self.known.lock().unwrap_or_else(|e| e.into_inner());
-            known.entry(parent.to_string()).or_default().clone()
-        };
-        // Errors are not remembered, so the next candidate tries again.
-        cell.get_or_try_init(|| self.probe(parent)).await.cloned()
+        self.remembered(parent, None).await
     }
 
-    async fn ask(&self, parent: &str) -> Result<(String, Answers), LookupError> {
+    /// The same test at one resolver. Resolvers can disagree: for some zones one
+    /// answers every name while another says that none exist.
+    pub(crate) async fn check_at(
+        &self,
+        parent: &str,
+        server: SocketAddr,
+    ) -> Result<Option<Wildcard>, LookupError> {
+        self.remembered(parent, Some(server)).await
+    }
+
+    /// True when an earlier test found that random names get a real answer.
+    pub(crate) fn seen_answering(&self, parent: &str) -> bool {
+        let known = self.known.lock().unwrap_or_else(|e| e.into_inner());
+        self.pool
+            .addresses()
+            .into_iter()
+            .map(Some)
+            .chain([None])
+            .filter_map(|server| known.get(&(parent.to_string(), server))?.get()?.as_ref())
+            .any(Wildcard::answers)
+    }
+
+    async fn remembered(
+        &self,
+        parent: &str,
+        server: Option<SocketAddr>,
+    ) -> Result<Option<Wildcard>, LookupError> {
+        let cell = {
+            let mut known = self.known.lock().unwrap_or_else(|e| e.into_inner());
+            known
+                .entry((parent.to_string(), server))
+                .or_default()
+                .clone()
+        };
+        // Errors are not remembered, so the next candidate tries again.
+        cell.get_or_try_init(|| self.probe(parent, server))
+            .await
+            .cloned()
+    }
+
+    async fn ask(
+        &self,
+        parent: &str,
+        server: Option<SocketAddr>,
+    ) -> Result<(String, Answers), LookupError> {
         let label = random_label();
         let name = format!("{label}.{parent}");
         if name.len() > 253 {
             // No room for a probe, so this parent cannot be tested.
             return Err(LookupError::BadName("no room for a wildcard probe".into()));
         }
-        let answers = addresses(&self.pool, &name).await?;
+        let answers = match server {
+            Some(server) => addresses_at(&self.pool, server, &name).await?,
+            None => addresses(&self.pool, &name).await?,
+        };
         // Half an answer could hide the very addresses we need to compare.
         match answers.partial {
             Some(reason) => Err(LookupError::BadReply(reason)),
@@ -202,8 +258,16 @@ impl Detector {
         }
     }
 
-    async fn probe(&self, parent: &str) -> Result<Option<Wildcard>, LookupError> {
-        let first = try_join_all((0..PROBES).map(|_| self.ask(parent))).await?;
+    async fn probe(
+        &self,
+        parent: &str,
+        server: Option<SocketAddr>,
+    ) -> Result<Option<Wildcard>, LookupError> {
+        // One probe is enough to see whether a resolver differs from the rest.
+        if server.is_some() && self.ask(parent, server).await?.1.missing {
+            return Ok(None);
+        }
+        let first = try_join_all((0..PROBES).map(|_| self.ask(parent, server))).await?;
         let hits: Vec<_> = first.into_iter().filter(|(_, a)| !a.missing).collect();
         if hits.is_empty() {
             return Ok(None);
@@ -218,7 +282,7 @@ impl Detector {
             let mut quiet = 0;
             let mut sent = 0;
             while sent < MAX_EXTRA_PROBES && quiet < QUIET_PROBES {
-                let batch = try_join_all((0..4).map(|_| self.ask(parent))).await?;
+                let batch = try_join_all((0..4).map(|_| self.ask(parent, server))).await?;
                 sent += batch.len();
                 for (label, answers) in batch.iter().filter(|(_, a)| !a.missing) {
                     quiet = if wildcard.add(label, answers) {

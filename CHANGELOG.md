@@ -6,6 +6,27 @@ All notable changes to DomainAtlas are documented in this file. The format follo
 
 ## [Unreleased]
 
+### Added
+
+- `crtname` and `maltiverse`, two more public sources without an API key.
+- Listing of all names in DNSSEC signed zones that show them.
+- `--quick` for a shorter scan, often about a minute, and `--timing` to see where the time goes.
+- A longer built-in word list, tried along with the guesses.
+- A guessing rule that fills gaps in a grid of names, such as every device at every site.
+
+### Changed
+
+- Names from public sources are checked as they arrive, and the wait for slow sources is used for
+  more guesses.
+- Guessing goes on while it finds hosts, and rules that find nothing get less time.
+- OpenDNS replaces Quad9 as a default resolver, because Quad9 dropped many questions.
+- Each public resolver gets a limited number of questions. One that stops answering rests for a while
+  and no longer slows down the whole scan.
+
+### Fixed
+
+- Hosts were confirmed by mistake in zones where only some resolvers answer for every name.
+
 ## [0.1.0] - 2026-12-23
 
 First public version.

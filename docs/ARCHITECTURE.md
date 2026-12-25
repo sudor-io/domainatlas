@@ -13,10 +13,13 @@
 2. **First names.** The word list, DNS records (MX, NS, TXT, SOA, DMARC, SRV) and names from earlier
    scans are checked. All public sources start in the background.
 3. **Sources.** Names are checked as sources answer. Slow sources do not hold up the rest.
-4. **Guesses.** New names are built from the ones known so far, in up to three rounds.
-5. **Certificates**, when asked for. Names inside them are checked too.
-6. **Retry.** Names without a DNS reply get one more try.
-7. **Details.** Networks and registration are looked up, and the result is saved.
+4. **DNSSEC listing.** Some signed zones name the next existing name in every "not found" reply. The
+   names of such a zone are read one after another. Most zones hide them, and one question shows that.
+5. **Guesses.** New names are built from the ones known so far, in three rounds. There are more while
+   guesses keep finding hosts, and the wait for slow sources is used for less likely guesses.
+6. **Certificates**, when asked for. Names inside them are checked too.
+7. **Retry.** Names without a DNS reply get one more try.
+8. **Details.** Networks and registration are looked up, and the result is saved.
 
 ## Guesses
 
@@ -28,6 +31,8 @@ Names that no longer exist also show how a target names things, so the rules lea
 | `trim` | `api-dev` gives `api` and `dev` |
 | `swap` | `api-dev` gives `api-stg`; `use1` gives `euw1` |
 | `number` | `db01` gives `db02` |
+| `cross` | `lon-sw1`, `lon-sw2` and `par-sw1` give `par-sw2` |
+| `words` | A longer word list, directly under the domain |
 | `zone` | Names used in one zone are tried in its sibling zones |
 | `combine` | `origin-shop` and `pay-stg` give `origin-pay-stg` |
 

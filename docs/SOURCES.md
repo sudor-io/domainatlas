@@ -11,6 +11,8 @@ some out with `--skip`, or all of them with `--self-only`.
 |---|---|---|
 | `crtsh` | crt.sh | Certificate logs |
 | `certspotter` | api.certspotter.com | Certificate logs |
+| `crtname` | crt.name | Certificate logs and collected names |
+| `maltiverse` | api.maltiverse.com | Threat intelligence |
 | `myssl` | myssl.com | Certificates |
 | `rapiddns` | rapiddns.io | DNS data |
 | `hackertarget` | api.hackertarget.com | DNS data |
@@ -25,8 +27,9 @@ some out with `--skip`, or all of them with `--self-only`.
 
 These services are run by others, have limits, and can change or stop at any time. crt.sh, the
 Wayback Machine and Common Crawl are often busy. Cert Spotter and HackerTarget allow only a few
-searches without an account. DomainAtlas shows `ok`, `partial` or `FAILED` for each source, and never
-shows a failed source as "nothing found".
+searches without an account, crt.name allows 100 a day from one
+address, and Maltiverse 20 requests a day. DomainAtlas shows `ok`,
+`partial` or `FAILED` for each source, and never shows a failed source as "nothing found".
 
 Each service has its own terms. Check them before you use the results commercially.
 
@@ -34,7 +37,7 @@ Each service has its own terms. Check them before you use the results commercial
 
 | Service | Used for | What it learns | With `--self-only` |
 |---|---|---|---|
-| Cloudflare, Google and Quad9 DNS | Checking names | Every name that is checked | Still used. `--trusted` replaces them |
+| Cloudflare, Google and OpenDNS | Checking names | Every name that is checked | Still used. `--trusted` replaces them |
 | Team Cymru, through DNS | Network and provider | Address blocks of the hosts found | Not used |
 | rdap.org, and the registry it points to | Registration dates | The domain | Not used |
 | The target's own servers, port 443 | Certificates | Your IP address and the hostname | Only with `--certificates` |

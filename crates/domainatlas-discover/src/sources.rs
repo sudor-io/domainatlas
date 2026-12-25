@@ -14,15 +14,21 @@ use crate::extract::{extract, Extracted};
 const MAX_BODY: usize = 30 * 1024 * 1024;
 const RETRY_WAIT: Duration = Duration::from_secs(4);
 const MAX_TRIES: u32 = 3;
+/// Subdomain Center is often busy, but it knows many names that others lack.
+const PATIENT_TRIES: u32 = 8;
+const LONGEST_WAIT: Duration = Duration::from_secs(10);
 /// Pause between samples from the same source.
 const SAMPLE_WAIT: Duration = Duration::from_secs(6);
+
+type NextPage = fn(&str, &str, &str) -> Option<String>;
 
 pub struct Source {
     pub name: &'static str,
     /// Addresses to try in order until one works.
     urls: fn(&str) -> Vec<String>,
-    /// Address of the next page, given the current one's content.
-    next: Option<fn(&str, &str) -> Option<String>>,
+    /// Address of the next page, given the current one's content, the domain and
+    /// the current address.
+    next: Option<NextPage>,
     /// How often to ask, for a source that sends a different sample each time.
     samples: usize,
     /// Finds errors that were sent with a success code.
@@ -49,6 +55,14 @@ fn json(body: &str) -> Result<(), String> {
     }
 }
 
+const MALTIVERSE_PAGE: usize = 500;
+
+fn maltiverse(domain: &str, from: usize) -> String {
+    format!(
+        "https://api.maltiverse.com/search?query=hostname.keyword:*.{domain}&from={from}&size={MALTIVERSE_PAGE}"
+    )
+}
+
 /// All sources. Common Crawl is handled in [`Client::fetch`], because the
 /// address of its newest index has to be looked up first.
 pub static SOURCES: &[Source] = &[
@@ -67,7 +81,7 @@ pub static SOURCES: &[Source] = &[
     Source {
         name: "certspotter",
         urls: |d| vec![certspotter(d)],
-        next: Some(|body, d| {
+        next: Some(|body, d, _| {
             let page: Value = serde_json::from_str(body).ok()?;
             let id = page.as_array()?.last()?.get("id")?.as_str()?;
             id.bytes()
@@ -76,6 +90,36 @@ pub static SOURCES: &[Source] = &[
         }),
         samples: 1,
         check: json,
+    },
+    // Certificate logs plus other collected names. Without a key it allows 100
+    // searches a day from one address.
+    Source {
+        name: "crtname",
+        urls: |d| vec![format!("https://crt.name/v1/search?apex={d}&format=json")],
+        next: None,
+        samples: 1,
+        check: json,
+    },
+    // Threat intelligence with many names that certificates never show. Without
+    // a key it allows 20 requests a day from one address.
+    Source {
+        name: "maltiverse",
+        urls: |d| vec![maltiverse(d, 0)],
+        next: Some(|body, d, url| {
+            let page: Value = serde_json::from_str(body).ok()?;
+            let full = page.get("hits")?.get("hits")?.as_array()?.len() == MALTIVERSE_PAGE;
+            let from = url.split_once("&from=")?.1.split('&').next()?;
+            let from: usize = from.parse().ok()?;
+            full.then(|| maltiverse(d, from + MALTIVERSE_PAGE))
+        }),
+        samples: 1,
+        check: |body| {
+            json(body)?;
+            match body.contains("\"hits\"") {
+                true => Ok(()),
+                false => Err("the reply has no results in it".into()),
+            }
+        },
     },
     Source {
         name: "thc",
@@ -92,7 +136,7 @@ pub static SOURCES: &[Source] = &[
         name: "subdomaincenter",
         urls: |d| vec![format!("https://api.subdomain.center/?domain={d}")],
         next: None,
-        samples: 3,
+        samples: 8,
         check: json,
     },
     Source {
@@ -126,7 +170,7 @@ pub static SOURCES: &[Source] = &[
     Source {
         name: "sitedossier",
         urls: |d| vec![format!("http://www.sitedossier.com/parentdomain/{d}")],
-        next: Some(|body, d| {
+        next: Some(|body, d, _| {
             let link = format!("/parentdomain/{d}/");
             let start = body.rfind(&link)? + link.len();
             let page: String = body[start..]
@@ -177,7 +221,7 @@ pub static SOURCES: &[Source] = &[
     Source {
         name: "urlscan",
         urls: |d| vec![urlscan(d)],
-        next: Some(|body, d| {
+        next: Some(|body, d, _| {
             let page: Value = serde_json::from_str(body).ok()?;
             if page.get("has_more")?.as_bool() != Some(true) {
                 return None;
@@ -331,7 +375,8 @@ impl Client {
                         let more = self
                             .pages(source, domain, url.clone(), deadline, found)
                             .await;
-                        if more.is_err() || found.names.len() == before {
+                        let new = found.names.len() - before;
+                        if more.is_err() || new * 20 < before {
                             break;
                         }
                     }
@@ -373,7 +418,7 @@ impl Client {
             if page.cut_off.is_some() {
                 return Ok(page.cut_off);
             }
-            match source.next.and_then(|next| next(&page.body, domain)) {
+            match source.next.and_then(|next| next(&page.body, domain, &url)) {
                 Some(next) if next != url => url = next,
                 _ => return Ok(None),
             }
@@ -409,8 +454,12 @@ impl Client {
             match self.request(url, deadline).await {
                 Ok(page) => return Ok(page),
                 Err((problem, busy)) => {
-                    let wait = RETRY_WAIT * tries;
-                    if !busy || tries == MAX_TRIES || Deadline::now() + wait >= deadline {
+                    let most = match url.starts_with("https://api.subdomain.center/") {
+                        true => PATIENT_TRIES,
+                        false => MAX_TRIES,
+                    };
+                    let wait = (RETRY_WAIT * tries).min(LONGEST_WAIT);
+                    if !busy || tries >= most || Deadline::now() + wait >= deadline {
                         return Err(problem);
                     }
                     sleep(wait).await;
@@ -425,10 +474,18 @@ impl Client {
         let mut response = timeout_at(deadline, self.http.get(url).send())
             .await
             .map_err(|_| late())?
-            .map_err(|e| (describe(&e), e.is_connect()))?;
+            .map_err(|e| (describe(&e), true))?;
         let status = response.status();
         if !status.is_success() {
             // crt.sh also answers 404 when it is overloaded.
+            // Some services say how many seconds are left until they answer again.
+            let reset = response.headers().get("ratelimit-reset");
+            let reset = reset.and_then(|v| v.to_str().ok()?.parse::<u64>().ok());
+            if status.as_u16() == 429
+                && reset.is_some_and(|s| Duration::from_secs(s) > LONGEST_WAIT)
+            {
+                return Err(("its limit for now is used up".into(), false));
+            }
             let busy = matches!(status.as_u16(), 429 | 500 | 502 | 503 | 504)
                 || (status.as_u16() == 404 && url.starts_with("https://crt.sh/"));
             return Err((format!("HTTP {}", status.as_u16()), busy));
@@ -572,22 +629,49 @@ mod tests {
     #[test]
     fn finds_the_next_page() {
         let next = source("certspotter").next.unwrap();
-        assert!(next(r#"[{"id":"7"},{"id":"42"}]"#, "example.com")
+        assert!(next(r#"[{"id":"7"},{"id":"42"}]"#, "example.com", "")
             .unwrap()
             .ends_with("&after=42"));
-        assert_eq!(next("[]", "example.com"), None);
+        assert_eq!(next("[]", "example.com", ""), None);
         let next = source("urlscan").next.unwrap();
         let body = r#"{"has_more":true,"results":[{"sort":[17,"ab-c"]}]}"#;
-        assert!(next(body, "example.com")
+        assert!(next(body, "example.com", "")
             .unwrap()
             .ends_with("&search_after=17,ab-c"));
         let body = r#"{"has_more":true,"results":[{"sort":["x&y=1"]}]}"#;
-        assert_eq!(next(body, "example.com"), None);
+        assert_eq!(next(body, "example.com", ""), None);
         let next = source("sitedossier").next.unwrap();
         let body = r#"<a href="/parentdomain/example.com/101">"#;
-        assert!(next(body, "example.com")
+        assert!(next(body, "example.com", "")
             .unwrap()
             .ends_with("/example.com/101"));
+    }
+
+    #[test]
+    fn reads_maltiverse_page_by_page() {
+        let source = source("maltiverse");
+        let page = |hits: usize| {
+            let hit = r#"{"_source":{"hostname":"a.example.com"}}"#;
+            format!(r#"{{"hits":{{"hits":[{}]}}}}"#, vec![hit; hits].join(","))
+        };
+        let first = (source.urls)("example.com").remove(0);
+        let next = source.next.unwrap();
+        let second = next(&page(MALTIVERSE_PAGE), "example.com", &first).unwrap();
+        assert!(second.contains("&from=500&"), "{second}");
+        assert_eq!(next(&page(3), "example.com", &second), None);
+        assert!((source.check)(&page(0)).is_ok());
+        assert!((source.check)(r#"{"status":"fail"}"#).is_err());
+        assert_eq!(extract(&page(1), "example.com").names.len(), 1);
+    }
+
+    #[test]
+    fn reads_crt_name_replies() {
+        let source = source("crtname");
+        let body = r#"[{"sub":"example.com"},{"sub":"a.example.com"}]"#;
+        assert!((source.check)(body).is_ok());
+        let names = Vec::from_iter(extract(body, "example.com").names);
+        assert_eq!(names, ["a.example.com", "example.com"]);
+        assert!((source.check)("rate limit exceeded").is_err());
     }
 
     #[test]

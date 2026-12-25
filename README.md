@@ -83,7 +83,7 @@ and names from earlier scans improve the guesses.
 
 | Area | Details |
 |---|---|
-| Finding names | 13 public sources, DNS records, a word list, and guesses learned from the target's own naming |
+| Finding names | 15 public sources, DNS records, a word list, and guesses learned from the target's own naming |
 | Checking names | Every name is checked in DNS, with wildcard detection |
 | Hosting | Network, provider, country, and whether it is a CDN |
 | Registration | Registrar, and registration and expiry dates |
@@ -102,7 +102,7 @@ and names from earlier scans improve the guesses.
 | `--skip wayback,crtsh` | Leave out some sources |
 | `--words FILE` | Use your own word list |
 | `--guesses 50000` | Fewer guesses, for a quicker scan |
-| `--rate 500` | Fewer DNS questions per second (default 1500) |
+| `--rate 500` | Fewer DNS questions per second (default 2000) |
 | `--no-save` | Do not save results, and ignore earlier scans |
 
 [docs/USAGE.md](docs/USAGE.md) explains every command, the output, and the approved-asset list.

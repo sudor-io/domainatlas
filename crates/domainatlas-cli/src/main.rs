@@ -46,7 +46,7 @@ struct DnsArgs {
     #[arg(long, value_name = "FILE")]
     trusted: Option<PathBuf>,
     /// DNS questions per second, for each set of resolvers
-    #[arg(long, default_value_t = 1500, value_parser = clap::value_parser!(u32).range(1..))]
+    #[arg(long, default_value_t = 2000, value_parser = clap::value_parser!(u32).range(1..))]
     rate: u32,
     /// Seconds to wait for each reply
     #[arg(long, default_value_t = 2, value_parser = clap::value_parser!(u64).range(1..=60))]

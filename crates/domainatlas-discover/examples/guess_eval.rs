@@ -37,6 +37,7 @@ fn main() {
         dead: &dead,
         zones: &zones,
         words: &words,
+        more_words: &[],
     };
     let seen: HashSet<String> = live.iter().chain(&dead).cloned().collect();
     println!(

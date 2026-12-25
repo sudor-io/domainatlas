@@ -53,6 +53,8 @@ pub struct Record {
 
 #[derive(Debug, Clone)]
 pub struct Reply {
+    /// The resolver that sent this reply.
+    pub server: SocketAddr,
     pub status: Status,
     /// CNAME chain starting at the requested name.
     pub cnames: Vec<String>,
@@ -80,6 +82,9 @@ fn network(error: std::io::Error) -> LookupError {
     LookupError::Network(error.to_string())
 }
 
+/// Two names with nothing between them, in the order that DNSSEC sorts names.
+pub type Gap = (String, String);
+
 pub(crate) async fn query(
     transport: &Transport,
     server: SocketAddr,
@@ -87,6 +92,61 @@ pub(crate) async fn query(
     kind: RecordType,
     wait: Duration,
 ) -> Result<Reply, LookupError> {
+    let (qname, reply) = exchange(transport, server, name, kind, false, wait).await?;
+    interpret(server, &reply, &qname, kind)
+}
+
+/// Asks for the NSEC record of a name. For a name that does not exist, the reply
+/// has the record that proves it. Both kinds are returned.
+pub(crate) async fn gaps(
+    transport: &Transport,
+    server: SocketAddr,
+    name: &str,
+    wait: Duration,
+) -> Result<Vec<Gap>, LookupError> {
+    let (_, reply) = exchange(transport, server, name, RecordType::NSEC, true, wait).await?;
+    let code = reply.metadata.response_code;
+    if code != ResponseCode::NoError && code != ResponseCode::NXDomain {
+        return Err(LookupError::Refused(code.to_string()));
+    }
+    let records = reply.answers.iter().chain(&reply.authorities);
+    Ok(records
+        .filter_map(|record| match &record.data {
+            RData::Unknown { code, rdata } if *code == RecordType::NSEC => {
+                Some((host(&record.name), host(&first_name(&rdata.anything)?)))
+            }
+            _ => None,
+        })
+        .collect())
+}
+
+/// Reads the name at the start of a record. Names in NSEC records are never
+/// compressed.
+fn first_name(data: &[u8]) -> Option<Name> {
+    let mut labels: Vec<&[u8]> = Vec::new();
+    let mut rest = data;
+    loop {
+        let (&size, after) = rest.split_first()?;
+        if size == 0 {
+            return Name::from_labels(labels).ok();
+        }
+        let size = usize::from(size);
+        if size > 63 || after.len() < size {
+            return None;
+        }
+        labels.push(&after[..size]);
+        rest = &after[size..];
+    }
+}
+
+async fn exchange(
+    transport: &Transport,
+    server: SocketAddr,
+    name: &str,
+    kind: RecordType,
+    dnssec: bool,
+    wait: Duration,
+) -> Result<(Name, Message), LookupError> {
     let qname =
         Name::from_ascii(format!("{name}.")).map_err(|e| LookupError::BadName(e.to_string()))?;
     let mut message = Message::query();
@@ -94,6 +154,7 @@ pub(crate) async fn query(
     message.add_query(Query::query(qname.clone(), kind));
     let mut edns = Edns::new();
     edns.set_max_payload(EDNS_PAYLOAD);
+    edns.set_dnssec_ok(dnssec);
     message.set_edns(edns);
 
     let reply = timeout_at(
@@ -113,7 +174,7 @@ pub(crate) async fn query(
     } else {
         reply
     };
-    interpret(&reply, &qname, kind)
+    Ok((qname, reply))
 }
 
 async fn tcp(
@@ -147,7 +208,12 @@ pub(crate) fn matches(message: &Message, id: u16, qname: &Name, kind: RecordType
         && host(message.queries[0].name()) == host(qname)
 }
 
-fn interpret(message: &Message, qname: &Name, kind: RecordType) -> Result<Reply, LookupError> {
+fn interpret(
+    server: SocketAddr,
+    message: &Message,
+    qname: &Name,
+    kind: RecordType,
+) -> Result<Reply, LookupError> {
     let code = message.metadata.response_code;
     if code != ResponseCode::NoError && code != ResponseCode::NXDomain {
         return Err(LookupError::Refused(code.to_string()));
@@ -222,6 +288,7 @@ fn interpret(message: &Message, qname: &Name, kind: RecordType) -> Result<Reply,
         Status::NoData
     };
     Ok(Reply {
+        server,
         status,
         cnames,
         addresses,
